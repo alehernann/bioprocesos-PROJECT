@@ -2,11 +2,15 @@
 
 Default checks (run by the Kiro hooks in .kiro/hooks/ and by the CI):
 
-1. ``src/``: every module parses (no syntax errors); no NaN/Inf in module-level numeric
-   constants or class-level defaults (AST constant folding); ``config.mode`` and
-   ``glucose_feedback_in_static`` never reach the kinetic law of ``bioreactor_twin.py``
-   (forbidden names in ``_build_rhs`` and the kinetic helpers, plus a data- and
-   control-flow taint check on every argument of every ``_build_rhs(...)`` call).
+1. ``src/``: every module parses and compiles (in memory: no syntax errors, no 'return',
+   'break' or 'continue' outside their context); no NaN/Inf in module-level numeric
+   constants or class-level defaults, nested classes included (AST constant folding of
+   numbers, dict keys and values, float/complex/Decimal/numpy float constructors and names
+   imported from math, cmath or numpy); ``config.mode`` and ``glucose_feedback_in_static``
+   (attribute or bare name) never reach the kinetic law of ``bioreactor_twin.py`` (forbidden
+   names in ``_build_rhs`` and the kinetic helpers, plus a data- and control-flow taint check
+   on every argument of every ``_build_rhs(...)`` call that follows assignments, ``if``,
+   ``while``, ``for``, ``match`` cases and in-place mutating calls such as ``.update()``).
 2. Every ``.py``, ``.md``, ``.json``, ``.yml`` and ``.yaml`` file of the repository is valid
    UTF-8 without BOM (files from ``git ls-files``; filesystem walk when git is unavailable).
 3. Every JSON file under ``.kiro/`` and ``data/`` is strict JSON (no NaN/Infinity, no
@@ -37,6 +41,7 @@ import subprocess
 import sys
 import threading
 import time
+from decimal import Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,9 +58,25 @@ SIMULATOR = "simulate_cho_fed_batch"
 KINETIC_FUNCTIONS = ("_build_rhs", "_interp_temperature", "do_hypoxia_factor",
                      "compute_dissolved_oxygen_state", "compute_hydrodynamic_stress")
 MODE_ATTRIBUTES = {"mode", "glucose_feedback_in_static"}
-KINETIC_FORBIDDEN_NAMES = {"config", "cfg", "mode", "ARK_ADAPTIVE_FACTORS"}
+# Bare names that carry the feeding mode by themselves (taint sources in the simulator).
+MODE_SOURCE_NAMES = {"glucose_feedback_in_static", "ARK_ADAPTIVE_FACTORS"}
+KINETIC_FORBIDDEN_NAMES = {"config", "cfg", "mode", "glucose_feedback_in_static", "ARK_ADAPTIVE_FACTORS"}
 KINETIC_FORBIDDEN_STRINGS = {"static", "closed_loop"}
-NON_FINITE_ATTRIBUTES = {"nan", "NaN", "NAN", "inf", "Inf", "infty", "Infinity", "PINF", "NINF"}
+# Calls that mutate their receiver (or, for setattr, their first argument) in place: a call
+# whose arguments read the mode taints the container it mutates.
+MUTATING_METHODS = {"append", "appendleft", "extend", "extendleft", "insert", "update", "setdefault", "add",
+                    "fill", "put", "itemset", "__setitem__", "__setattr__", "__iadd__", "__ior__"}
+NON_FINITE_ATTRIBUTES = {"nan", "NaN", "NAN", "inf", "Inf", "infty", "Infinity", "PINF", "NINF", "infj", "nanj"}
+# Non-finite constants that ``from <module> import name [as alias]`` (or ``import *``) binds.
+NON_FINITE_EXPORTS = {
+    "math": ("inf", "nan"),
+    "cmath": ("inf", "nan", "infj", "nanj"),
+    "numpy": ("nan", "NaN", "NAN", "inf", "Inf", "infty", "Infinity", "PINF", "NINF"),
+}
+# Numeric constructors folded by the constant check. numpy types: overflow threshold of the
+# conversion (|x| at or above it rounds to inf), None for binary64 or wider.
+NUMPY_FLOAT_TYPES = {"float16": 65520.0, "float32": 3.4028235677973366e38, "float64": None,
+                     "longdouble": None, "complex64": 3.4028235677973366e38, "complex128": None}
 
 # --- Optional check: frozen symbols (compared with --frozen-base REF) ------------------------
 # (file, top-level symbol); None = the whole module. Docstrings are ignored.
@@ -111,11 +132,18 @@ def parse_sources(findings: Findings) -> dict:
     for path in paths:
         rel = _rel(path)
         try:
-            trees[rel] = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+            # ast.parse accepts code that is invalid in its context ('return' / 'break' /
+            # 'continue' at module level); compiling the tree (in memory) rejects it.
+            compile(tree, rel, "exec")
         except SyntaxError as exc:
             findings.add(rel, exc.lineno, "src", f"syntax error: {exc.msg}")
         except UnicodeDecodeError as exc:
             findings.add(rel, 0, "src", f"not valid UTF-8 ({exc.reason})")
+        except ValueError as exc:  # Python 3.11: null bytes in the source
+            findings.add(rel, 0, "src", f"cannot be parsed ({exc})")
+        else:
+            trees[rel] = tree
     return trees
 
 
@@ -123,18 +151,55 @@ class _NotFoldable(Exception):
     """The expression is not a numeric constant expression."""
 
 
+def _non_finite_constant(name: str):
+    """Value of a non-finite constant spelling (math.inf, np.NaN, cmath.infj, ...)."""
+    if name in ("infj", "nanj"):
+        return complex(0.0, float(name[:-1]))
+    return float("nan") if name.lower() == "nan" else float("inf")
+
+
+def _constructor_name(func):
+    """'float', 'complex', 'Decimal' or a numpy float type when ``func`` names one, else None."""
+    if isinstance(func, ast.Name) and func.id in ("float", "complex", "Decimal", *NUMPY_FLOAT_TYPES):
+        return func.id
+    if isinstance(func, ast.Attribute) and func.attr in ("Decimal", *NUMPY_FLOAT_TYPES):
+        return func.attr  # decimal.Decimal, np.float32, numpy.float64, ...
+    return None
+
+
+def _construct(name: str, args: list):
+    """Evaluate a numeric constructor on folded arguments (numbers or literal strings)."""
+    try:
+        if name == "Decimal":
+            return Decimal(*args)
+        if name.startswith("complex"):
+            value = complex(*args)
+        else:
+            value = float(*args)
+    except TypeError:
+        raise _NotFoldable from None
+    limit = NUMPY_FLOAT_TYPES.get(name)
+    if limit is not None:  # float32 / float16: a finite binary64 value can overflow to inf
+        def narrow(x):
+            return math.copysign(math.inf, x) if math.isfinite(x) and abs(x) >= limit else x
+        value = complex(narrow(value.real), narrow(value.imag)) if isinstance(value, complex) else narrow(value)
+    return value
+
+
 def _fold(node, env):
-    """Evaluate a numeric constant expression (numbers, + - * / **, known names, NaN spellings)."""
-    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+    """Evaluate a numeric constant expression: numbers, + - * / ** and unary signs, known names,
+    NaN/Inf spellings, numeric constructors (float, complex, Decimal, numpy float types) and
+    containers (tuple, list, set, dict keys and values)."""
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float, complex):
         return node.value
     if isinstance(node, ast.Name) and node.id in env:
         return env[node.id]
     if isinstance(node, ast.Attribute) and node.attr in NON_FINITE_ATTRIBUTES:
-        return float("nan") if node.attr.lower() == "nan" else float("inf")
-    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "float"
-            and len(node.args) == 1 and isinstance(node.args[0], ast.Constant)
-            and isinstance(node.args[0].value, str)):
-        return float(node.args[0].value)
+        return _non_finite_constant(node.attr)
+    if isinstance(node, ast.Call) and _constructor_name(node.func) and not node.keywords:
+        args = [arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else _fold(arg, env)
+                for arg in node.args]
+        return _construct(_constructor_name(node.func), args)
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
         value = _fold(node.operand, env)
         return value if isinstance(node.op, ast.UAdd) else -value
@@ -144,8 +209,12 @@ def _fold(node, env):
                ast.Div: lambda a, b: a / b, ast.Pow: lambda a, b: a ** b}
         return ops[type(node.op)](left, right)
     if isinstance(node, (ast.Tuple, ast.List, ast.Set, ast.Dict)):
-        # Containers: keep the foldable elements (a NaN next to a string is still found).
-        elements = node.values if isinstance(node, ast.Dict) else node.elts
+        # Containers: keep the foldable elements (a NaN next to a string is still found). Dicts
+        # contribute keys and values; a None key is a ``**mapping`` entry (its value is folded).
+        if isinstance(node, ast.Dict):
+            elements = [key for key in node.keys if key is not None] + list(node.values)
+        else:
+            elements = node.elts
         folded = []
         for element in elements:
             try:
@@ -159,17 +228,47 @@ def _fold(node, env):
 def _non_finite(value) -> bool:
     if isinstance(value, tuple):
         return any(_non_finite(v) for v in value)
+    if isinstance(value, complex):
+        return not (math.isfinite(value.real) and math.isfinite(value.imag))
+    if isinstance(value, Decimal):
+        return not value.is_finite()
     return isinstance(value, float) and not math.isfinite(value)
 
 
+def _class_bodies(statements):
+    """Bodies of the classes defined in ``statements``, nested classes included (any depth)."""
+    for node in statements:
+        if isinstance(node, ast.ClassDef):
+            yield node.body
+            yield from _class_bodies(node.body)
+
+
+def _non_finite_imports(stmt) -> dict:
+    """Names bound to NaN/Inf by ``from math|cmath|numpy import name [as alias]`` or ``*``."""
+    if not isinstance(stmt, ast.ImportFrom) or stmt.level or stmt.module not in NON_FINITE_EXPORTS:
+        return {}
+    exported = NON_FINITE_EXPORTS[stmt.module]
+    bound = {}
+    for alias in stmt.names:
+        if alias.name == "*":
+            bound.update({name: _non_finite_constant(name) for name in exported})
+        elif alias.name in exported:
+            bound[alias.asname or alias.name] = _non_finite_constant(alias.name)
+    return bound
+
+
 def check_constants(trees: dict, findings: Findings) -> int:
-    """No NaN/Inf in module-level constants or class-level defaults (e.g. dataclass fields)."""
+    """No NaN/Inf in module-level constants or class-level defaults (e.g. dataclass fields),
+    nested classes included; names imported from math, cmath or numpy are resolved."""
     checked = 0
     for rel, tree in trees.items():
         env = {}
-        scopes = [(tree.body, True)] + [(n.body, False) for n in tree.body if isinstance(n, ast.ClassDef)]
+        scopes = [(tree.body, True)] + [(body, False) for body in _class_bodies(tree.body)]
         for body, module_level in scopes:
             for stmt in body:
+                if module_level and isinstance(stmt, ast.ImportFrom):
+                    env.update(_non_finite_imports(stmt))
+                    continue
                 if isinstance(stmt, ast.Assign):
                     targets, value = stmt.targets, stmt.value
                 elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
@@ -178,7 +277,7 @@ def check_constants(trees: dict, findings: Findings) -> int:
                     continue
                 try:
                     folded = _fold(value, env)
-                except _NotFoldable:
+                except (_NotFoldable, TypeError):  # TypeError: e.g. Decimal + float
                     continue
                 except (ArithmeticError, ValueError) as exc:
                     findings.add(rel, stmt.lineno, "src", f"constant expression cannot be evaluated ({exc})")
@@ -210,24 +309,79 @@ def _target_names(target):
 
 
 def _mentions_mode(expr, tainted: set) -> bool:
-    """True when ``expr`` reads config.mode / glucose_feedback_in_static or a tainted name."""
+    """True when ``expr`` reads config.mode / glucose_feedback_in_static (as an attribute or a
+    bare name), ARK_ADAPTIVE_FACTORS or a tainted name."""
     for node in ast.walk(expr):
         if isinstance(node, ast.Attribute) and node.attr in MODE_ATTRIBUTES:
             return True
-        if isinstance(node, ast.Name) and (node.id in tainted or node.id == "ARK_ADAPTIVE_FACTORS"):
+        if isinstance(node, ast.Name) and (node.id in tainted or node.id in MODE_SOURCE_NAMES):
             return True
     return False
 
 
-_COMPOUND = (ast.If, ast.While, ast.For, ast.AsyncFor, ast.With, ast.AsyncWith, ast.Try,
+_COMPOUND = (ast.If, ast.While, ast.For, ast.AsyncFor, ast.With, ast.AsyncWith, ast.Try, ast.Match,
              ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+
+
+def _header_expressions(stmt) -> list:
+    """Expressions a statement evaluates itself: the whole simple statement, or the header of a
+    compound one (its bodies are visited by _collect_flows with their own guards)."""
+    if not isinstance(stmt, _COMPOUND):
+        return [stmt]
+    if isinstance(stmt, (ast.If, ast.While)):
+        return [stmt.test]
+    if isinstance(stmt, (ast.For, ast.AsyncFor)):
+        return [stmt.iter]
+    if isinstance(stmt, (ast.With, ast.AsyncWith)):
+        return [item.context_expr for item in stmt.items]
+    if isinstance(stmt, ast.Match):
+        return [stmt.subject]  # case guards are evaluated under the subject (see _collect_flows)
+    if isinstance(stmt, ast.Try):
+        return [handler.type for handler in stmt.handlers if handler.type is not None]
+    if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return [*stmt.decorator_list, *stmt.args.defaults, *[d for d in stmt.args.kw_defaults if d is not None]]
+    return [*stmt.decorator_list, *stmt.bases, *[k.value for k in stmt.keywords]]  # ClassDef
+
+
+def _mutated_container(call):
+    """The expression a call mutates in place (receiver of a MUTATING_METHODS method, or the
+    first argument of setattr), else None."""
+    if isinstance(call.func, ast.Attribute) and call.func.attr in MUTATING_METHODS:
+        return call.func.value
+    if isinstance(call.func, ast.Name) and call.func.id == "setattr" and call.args:
+        return call.args[0]
+    return None
+
+
+def _expression_flows(expr, guarded, flows):
+    """Bindings and in-place mutations inside one expression: ``x := value`` binds x, and a
+    mutating call such as ``args.update(do=...)`` or ``rows.append(...)`` flows its arguments
+    and keywords into the base name of the container it mutates."""
+    for node in ast.walk(expr):
+        if isinstance(node, ast.NamedExpr):
+            flows.append(([node.target], node.value, guarded))
+        elif isinstance(node, ast.Call):
+            container = _mutated_container(node)
+            if container is not None:
+                arguments = ast.Tuple(elts=[*node.args, *[k.value for k in node.keywords]], ctx=ast.Load())
+                flows.append(([container], arguments, guarded))
+
+
+def _pattern_names(pattern):
+    """Names a ``case`` pattern captures from the match subject."""
+    for node in ast.walk(pattern):
+        if isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            yield node.name
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            yield node.rest
 
 
 def _collect_flows(statements, guarded, flows):
     """Record (targets, value, guards) for every binding, with the enclosing control conditions.
 
-    A binding inside ``if``/``while``/``for`` whose condition or iterable reads the mode is
-    tainted even when its value does not (implicit flow).
+    A binding inside ``if``/``while``/``for``/``match`` whose condition, iterable, subject or
+    case guard reads the mode is tainted even when its value does not (implicit flow). A
+    container mutated in place by a call that reads the mode is tainted like an assignment.
     """
     for stmt in statements:
         if isinstance(stmt, ast.Assign):
@@ -236,11 +390,19 @@ def _collect_flows(statements, guarded, flows):
             flows.append(([stmt.target], stmt.value, guarded))
         elif isinstance(stmt, (ast.For, ast.AsyncFor)):
             flows.append(([stmt.target], stmt.iter, guarded))
-        if not isinstance(stmt, _COMPOUND):
-            for node in ast.walk(stmt):
-                if isinstance(node, ast.NamedExpr):
-                    flows.append(([node.target], node.value, guarded))
-        if isinstance(stmt, (ast.If, ast.While)):
+        for expr in _header_expressions(stmt):
+            _expression_flows(expr, guarded, flows)
+        if isinstance(stmt, ast.Match):
+            for case in stmt.cases:
+                in_case = guarded + [stmt.subject]
+                captured = [ast.Name(id=name, ctx=ast.Store()) for name in _pattern_names(case.pattern)]
+                if captured:
+                    flows.append((captured, stmt.subject, guarded))
+                if case.guard is not None:
+                    _expression_flows(case.guard, in_case, flows)
+                    in_case = in_case + [case.guard]
+                _collect_flows(case.body, in_case, flows)
+        elif isinstance(stmt, (ast.If, ast.While)):
             inner = guarded + [stmt.test]
             _collect_flows(stmt.body, inner, flows)
             _collect_flows(stmt.orelse, inner, flows)
@@ -278,7 +440,7 @@ def check_mode_leak(trees: dict, findings: Findings) -> int:
     """config.mode never enters _build_rhs, the kinetic helpers or the arguments of _build_rhs."""
     tree = trees.get(TWIN_MODULE)
     if tree is None:
-        findings.add(TWIN_MODULE, 0, "mode-leak", "module missing or not parsable; RHS not verified")
+        findings.add(TWIN_MODULE, 0, "mode-leak", "module missing or does not compile; RHS not verified")
         return 0
     functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
     for name in KINETIC_FUNCTIONS:
