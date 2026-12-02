@@ -51,6 +51,48 @@ de la OQ son los de 1.4.0, y `__version__` sigue en `1.4.0`.
 - README: sección del arnés `.kiro/`, tabla de las propiedades y comandos de las guardas, de
   `tests_pbt/` y de la verificación de mutantes.
 
+### Fixed
+Endurecimiento tras la revisión de Sourcery del PR #7 (rama `chore/harden-pbt-and-guards`). Sin
+cambios en `src/`, `app/`, `data/`, `tests/` ni docs/04; ningún criterio ni tolerancia existente
+se relajó, y las tolerancias nuevas se derivaron del redondeo de las salidas antes de correr.
+- `tests_pbt/`, PBT-01: la estrategia cubre `do_setpoint_pct` hasta el máximo del esquema
+  (100 %) y sortea `ph_setpoint` en [6, 8] y `ph_deadband` en (0, 1], antes fijos en sus valores
+  por defecto. Sin contraejemplos en `src/`.
+- PBT-03: `c_star_gas_mmol_L` debe subir estrictamente cuando la ley de Henry
+  (C*_aire · y_O2 / 0.2095) sube más que la resolución de salida de 1e-4 mmol/L (`round(·, 4)`;
+  margen de 1e-12 mmol/L para el punto flotante). Antes bastaba `>=` y un C*_gas constante pasaba.
+- PBT-05: cada paso del VTB debe cumplir la recurrencia documentada
+  `vtb[k] = alpha·aire[k] + (1 − alpha)·vtb[k−1]` (alpha de la tabla, o 1 − exp(−dt/tau) con un
+  intervalo de muestreo) dentro de la cota a priori de un paso, 9·u·M + 2·ulp(0), que también
+  acepta la forma equivalente `v + alpha·(x − v)`; una salida `[aire[0]] * n` falla. Con
+  aliasing, `folded_alias_freq_cph` debe coincidir con el plegado en banda base de la frecuencia
+  dominante reportada, |f − fs·round(f/fs)|, dentro de 0.01 cph (dos redondeos a 2 decimales;
+  el plegado es 1-Lipschitz); una salida 0.0 falla.
+- `scripts/mutation_check_pbt.py`: `--only` con un id desconocido o vacío termina con código 2
+  y mensaje en stderr antes del baseline (antes salía con 0 sin correr mutantes). La
+  especificación del mutante llega al hijo como JSON por stdin. Cada hijo corre
+  `python -B` con `PYTHONDONTWRITEBYTECODE=1` y `HYPOTHESIS_STORAGE_DIRECTORY` en un directorio
+  temporal que se borra (antes quedaban `src/__pycache__/`, `tests_pbt/__pycache__/` y
+  `.hypothesis/`). Se compara todo el árbol de trabajo salvo `.git/` antes y después (tamaño,
+  mtime y SHA-256 en `src/`): crear, modificar o borrar un archivo hace fallar la corrida.
+  Mutantes nuevos M12 (C*_gas constante, PBT-03), M13 (VTB que repite `aire[0]`, PBT-05) y M14
+  (alias plegado 0.0 con aliasing, PBT-05): 14/14 eliminados con Hypothesis 6.170.27 y 6.100.0.
+- `scripts/verify_gxp_guards.py`, siete evasiones cerradas: `glucose_feedback_in_static` como
+  nombre suelto (prohibido en la cinética y fuente de contaminación en el simulador); `compile`
+  del AST tras `ast.parse` (`return`, `break` o `continue` a nivel de módulo, con su línea);
+  `match` (el sujeto y las guardas condicionan cada `case`, y los nombres capturados heredan el
+  sujeto); llamadas que mutan contenedores (`update`, `append`, `extend`, `setdefault`,
+  `insert`, `__setitem__`, `setattr`, ...) con argumentos que leen el modo, también en las
+  cabeceras de sentencias compuestas; claves de diccionarios; constructores `float`, `complex`,
+  `Decimal` y tipos float de numpy (con desbordamiento de float32/float16); clases anidadas y
+  NaN/Inf importados de `math`, `cmath` o `numpy` (`from math import inf`,
+  `from math import nan as N`). Comprobado con 12 árboles sintéticos rotos fuera del
+  repositorio: la guarda de `main` los aprueba y la nueva falla en cada uno.
+- `.kiro/agents/gxp-auditor.md`: la regla de shell permite `python -B *`; los comandos de
+  verificación pasan a `python -B -m pytest -p no:cacheprovider ...` y `python -B scripts/...`
+  (válidos en PowerShell y bash) y se documenta que `mutation_check_pbt.py` es la corrida sin
+  escrituras de `tests_pbt/`, mientras que pytest directo sobre `tests_pbt/` crea `.hypothesis/`.
+
 ### Hallazgos de v1.4.0 encontrados al preparar las propiedades (se reportan; `src/` no cambia)
 - `apply_vtb_filter`: una traza constante no se conserva bit a bit. La actualización convexa
   deriva entre 1 y 7 ULP (en 20 000 trazas al azar; por ejemplo 59.9 °C → 59.900000000000006 con
