@@ -4,7 +4,7 @@ Kept OUTSIDE tests/ on purpose: tests/conftest.py writes the FDA CSA OQ log
 (docs/04) for the qualified OQ tests in tests/, and this UI smoke test must not
 change that record. The CI runs it as a separate step after tests/.
 
-19 tests here; together with the 24 OQ tests in tests/ the full run is 43 tests.
+20 tests here; together with the 24 OQ tests in tests/ the full run is 44 tests.
 Every interaction runs with DeprecationWarning promoted to an error.
 
 Run with:  python -m pytest tests_app -v
@@ -13,6 +13,7 @@ Run with:  python -m pytest tests_app -v
 import ast
 import hashlib
 import json
+import re
 import warnings
 from pathlib import Path
 
@@ -94,6 +95,39 @@ def test_default_render_is_clean_and_kpis_are_live(at):
     cap = compute_process_capability(GORSKY_TABLE_6_2_TORQUE_N30, lsl=5.0, usl=12.0)
     assert _metric_values(at, "Pp") == [f"{cap['pp']:.2f}"]
     assert _metric_values(at, "Cp within") == [f"{cap['cp_within']:.2f}"]
+
+
+def test_masthead_renders_clear_of_the_native_header(at):
+    """The masthead renders in the main flow and .block-container keeps padding-top >= 3rem.
+
+    Streamlit's native header (stHeader) is 3.75rem tall and opaque while it shows the toolbar.
+    The masthead starts at the .block-container padding-top plus the 1rem gap that follows the
+    stylesheet element, so padding-top >= 3rem (3.75rem - 1rem, with 0.25rem to spare) keeps the
+    affiliation, the title and the author visible when the app opens.
+    """
+    top = [at.main.children[k] for k in sorted(at.main.children)]
+    kinds = [getattr(node, "type", None) for node in top]
+    css = [i for i, node in enumerate(top) if kinds[i] == "markdown" and "<style>" in node.value]
+    mast = [i for i, node in enumerate(top) if kinds[i] == "markdown" and 'class="bp-mast"' in node.value]
+    assert len(css) == 1 and len(mast) == 1, kinds
+    # Direct child of the main flow (not in a tab, container or the sidebar), after the
+    # stylesheet whose element gap is part of the clearance, and before the tabs.
+    assert css[0] < mast[0] < kinds.index("tab_container"), kinds
+    html = top[mast[0]].value
+    assert '<p class="bp-kicker">Ingenieria Biologica · Universidad Nacional de Colombia</p>' in html
+    assert "<h1>Control y validacion de bioprocesos</h1>" in html
+    assert '<p class="bp-lead">Alejandro Timaran.' in html
+
+    sheet = re.sub(r"/\*.*?\*/", "", top[css[0]].value, flags=re.S)
+    rules = re.findall(r"\.block-container\s*\{([^}]*)\}", sheet)
+    assert rules, ".block-container rule missing from the injected stylesheet"
+    # A "padding:" shorthand would silently override padding-top.
+    assert not any(re.search(r"(?<![-\w])padding\s*:", rule) for rule in rules), rules
+    tops = [v.strip() for rule in rules for v in re.findall(r"padding-top\s*:\s*([^;]+);", rule)]
+    assert tops, rules
+    for value in tops:
+        rem = re.fullmatch(r"(\d+(?:\.\d+)?)rem", value)
+        assert rem and float(rem.group(1)) >= 3.0, value
 
 
 
