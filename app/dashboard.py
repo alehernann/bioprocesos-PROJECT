@@ -468,7 +468,7 @@ def _apply_figure(fig, legend_rows=None):
         legend_rows = 0 if len(fig.data) <= 1 else math.ceil(n_legend / 2)
     legend_px = 24 * legend_rows
     fig.update_layout(
-        template="plotly_white",
+        template="plotly_dark" if _is_night() else "plotly_white",
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor=P["paper"],
         font=dict(family="IBM Plex Sans, Segoe UI, sans-serif", color=P["ink"], size=13),
@@ -490,17 +490,22 @@ def _apply_figure(fig, legend_rows=None):
         margin=dict(l=52, r=20, t=72, b=58 + legend_px),
         hoverlabel=dict(
             bgcolor=P["tip_bg"],
-            font=dict(color=P["tip_fg"], family="IBM Plex Sans, sans-serif"),
+            bordercolor=P["tip_fg"],
+            font=dict(color=P["tip_fg"], family="IBM Plex Mono, ui-monospace, monospace", size=12),
         ),
     )
     fig.update_xaxes(
-        showgrid=True, gridcolor=P["grid"], zeroline=False,
-        linecolor=P["axis"], tickfont=dict(size=12, color=P["ink"]),
+        showgrid=True, gridcolor=P["grid"], gridwidth=1, zeroline=False,
+        showline=True, linecolor=P["axis"], linewidth=1,
+        ticks="outside", tickcolor=P["axis"], tickwidth=1,
+        tickfont=dict(size=12, color=P["ink"]),
         title_font=dict(size=13, color=P["ink"]),
     )
     fig.update_yaxes(
-        showgrid=True, gridcolor=P["grid"], zeroline=False,
-        linecolor=P["axis"], tickfont=dict(size=12, color=P["ink"]),
+        showgrid=True, gridcolor=P["grid"], gridwidth=1, zeroline=False,
+        showline=True, linecolor=P["axis"], linewidth=1,
+        ticks="outside", tickcolor=P["axis"], tickwidth=1,
+        tickfont=dict(size=12, color=P["ink"]),
         title_font=dict(size=13, color=P["ink"]),
     )
     if height:
@@ -568,7 +573,13 @@ def _compare_fig(t_s, y_s, t_c, y_c, title, ytitle, height=300, bolus_days=(), l
             annotation_text=f"d{d:g}", annotation_position="top",
             annotation_font_size=10,
         )
-    fig.update_layout(title=title, xaxis_title="Tiempo (d)", yaxis_title=ytitle, height=height)
+    fig.update_layout(
+        title=title,
+        xaxis_title="Tiempo (d)",
+        yaxis_title=ytitle,
+        height=height,
+        hovermode="x unified",
+    )
     return _apply_figure(fig)
 
 
@@ -1008,8 +1019,13 @@ with tab1:
                             marker=dict(color=P["v300"], size=10, symbol="triangle-up-open", line=dict(width=2, color=P["v300"])),
                             error_y=dict(type="constant", value=pt["uncertainty_abs"], visible=True, color=P["v300"]),
                         ))
-                    fig_v.update_layout(title=f"{ytitle}: modelo vs Bionova", xaxis_title="Tiempo (d)",
-                                        yaxis_title=ytitle, height=320)
+                    fig_v.update_layout(
+                        title=f"{ytitle}: modelo vs Bionova",
+                        xaxis_title="Tiempo (d)",
+                        yaxis_title=ytitle,
+                        height=320,
+                        hovermode="x unified",
+                    )
                     st.plotly_chart(_apply_figure(fig_v, legend_rows=3), width="stretch")
         st.dataframe(val["table"], width="stretch", hide_index=True)
         st.caption(
@@ -1275,7 +1291,12 @@ with tab2:
             x=temp_axis,
             y=ph_axis,
             # design_space_holds is boolean: discrete two-colour scale, no gradient.
-            colorscale=[[0.0, "#ef553b"], [0.5, "#ef553b"], [0.5, "#00cc96"], [1.0, "#00cc96"]],
+            colorscale=[
+                [0.0, P["chip_bad"]],
+                [0.5, P["chip_bad"]],
+                [0.5, P["chip_ok"]],
+                [1.0, P["chip_ok"]],
+            ],
             zmin=0,
             zmax=1,
             hovertemplate="T %{x:.2f} C<br>pH %{y:.3f}<extra></extra>",
@@ -1300,9 +1321,9 @@ with tab2:
         height=420,
     )
     st.markdown(
-        f'<p class="bp-note"><span class="bp-swatch" style="background:#ef553b"></span>'
+        f'<p class="bp-note"><span class="bp-swatch" style="background:{P["chip_bad"]}"></span>'
         "Rojo: design_space_holds es falso. "
-        f'<span class="bp-swatch" style="background:#00cc96"></span>'
+        f'<span class="bp-swatch" style="background:{P["chip_ok"]}"></span>'
         "Verde: es verdadero. La X marca el punto de los sliders.</p>",
         unsafe_allow_html=True,
     )
@@ -1563,6 +1584,7 @@ with tab3:
         xaxis_title="Tiempo (h)",
         yaxis_title="Temperatura (C)",
         height=420,
+        hovermode="x unified",
     )
     st.plotly_chart(_apply_figure(fig_t), width="stretch")
 
