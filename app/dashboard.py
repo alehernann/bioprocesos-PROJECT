@@ -108,14 +108,13 @@ def _palette(night: bool) -> dict:
     if not night:
         return {
             "bg": "#F3EFE7",
-            "bg_fade": "rgba(29, 78, 137, 0.05)",
             "paper": "rgba(251,249,244,0.94)",
             "ink": "#1A2421",
             "muted": "#3E4744",
             "card": "#FBF9F4",
-            "line": "#E0D8C8",
-            "grid": "#E4DCCE",
-            "axis": "#CDBFA8",
+            "line": "rgba(26, 36, 33, 0.16)",
+            "grid": "rgba(26, 36, 33, 0.10)",
+            "axis": "rgba(26, 36, 33, 0.42)",
             "code_bg": "#E7E1D6",
             "static": "#C4271A",
             "closed": "#1D4E89",
@@ -127,20 +126,19 @@ def _palette(night: bool) -> dict:
             "mean": "#047857",
             "tip_bg": "#1A2421",
             "tip_fg": "#F7F4EE",
-            "chip_ok": "#067647",
-            "chip_bad": "#C4271A",
-            "chip_warn": "#B45309",
+            "chip_ok": "#145A40",
+            "chip_bad": "#8F2D25",
+            "chip_warn": "#7A4A0A",
         }
     return {
         "bg": "#101614",
-        "bg_fade": "rgba(77, 163, 255, 0.08)",
         "paper": "rgba(16, 22, 20, 0.96)",
         "ink": "#F4F0E8",
         "muted": "#E4DDD2",
         "card": "#1B2420",
-        "line": "#31403A",
-        "grid": "#2A3832",
-        "axis": "#8A948E",
+        "line": "rgba(244, 240, 232, 0.16)",
+        "grid": "rgba(244, 240, 232, 0.10)",
+        "axis": "rgba(244, 240, 232, 0.42)",
         "code_bg": "#24302B",
         "static": "#FF5C4D",
         "closed": "#4DA3FF",
@@ -152,9 +150,9 @@ def _palette(night: bool) -> dict:
         "mean": "#3DDC97",
         "tip_bg": "#F4F0E8",
         "tip_fg": "#101614",
-        "chip_ok": "#067647",
-        "chip_bad": "#C4271A",
-        "chip_warn": "#B45309",
+        "chip_ok": "#145A40",
+        "chip_bad": "#8F2D25",
+        "chip_warn": "#7A4A0A",
     }
 
 
@@ -162,53 +160,74 @@ def _css(c: dict) -> str:
     return f"""
     <style>
     @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap');
-    html, body, [class*="css"] {{
+    :root {{
+        --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+        --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+        --bp-radius-card: 8px;
+        --bp-radius-control: 6px;
+    }}
+    html, body, [data-testid="stAppViewContainer"] {{
         font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
     }}
+    [data-testid="stAppViewContainer"] {{
+        background-color: {c["bg"]};
+        color: {c["ink"]};
+    }}
     .block-container {{
-        padding-top: 1.15rem;
-        padding-bottom: 3rem;
+        padding-top: 0.75rem;
+        padding-bottom: 2.5rem;
         max-width: 1180px;
     }}
     .bp-mast {{
-        border-top: 3px solid {c["closed"]};
+        border-top: 2px solid {c["closed"]};
         border-bottom: 1px solid {c["line"]};
-        padding: 0.9rem 0 0.8rem;
-        margin: 0 0 0.8rem;
+        padding: 0.625rem 0 0.5rem;
+        margin: 0 0 0.5rem;
     }}
     .bp-kicker, .bp-band {{
-        margin: 0 0 0.3rem;
-        font-size: 0.72rem;
-        letter-spacing: 0.14em;
+        margin: 0 0 0.25rem;
+        font-size: 0.7rem;
+        letter-spacing: 0.12em;
         text-transform: uppercase;
         color: inherit !important;
         font-weight: 500;
     }}
     .bp-band {{
-        margin: 1.15rem 0 0.4rem;
-        padding-top: 0.55rem;
+        margin: 0.75rem 0 0.25rem;
+        padding-top: 0.375rem;
         border-top: 1px solid {c["line"]};
     }}
     .bp-mast h1 {{
         font-family: Newsreader, Georgia, serif;
         font-weight: 500;
-        font-size: 2.2rem;
-        line-height: 1.08;
-        letter-spacing: -0.02em;
+        font-size: 2.1rem;
+        line-height: 1.05;
         color: inherit !important;
         margin: 0;
     }}
+    h1, h2 {{
+        letter-spacing: -0.02em;
+    }}
+    h2, h3 {{
+        font-family: Newsreader, Georgia, serif;
+        color: {c["ink"]};
+    }}
+    h3 {{
+        letter-spacing: -0.01em;
+    }}
+    .bp-lead, .bp-note {{
+        max-width: 65ch;
+    }}
     .bp-lead {{
-        margin: 0.45rem 0 0;
-        max-width: 68ch;
+        margin: 0.375rem 0 0;
         color: inherit !important;
-        font-size: 1rem;
-        line-height: 1.45;
+        font-size: 0.96rem;
+        line-height: 1.4;
     }}
     .bp-note {{
-        margin: 0.05rem 0 0.55rem;
+        margin: 0.05rem 0 0.5rem;
         color: inherit !important;
-        font-size: 0.86rem;
+        font-size: 0.84rem;
         line-height: 1.35;
     }}
     .bp-lead code {{
@@ -216,6 +235,8 @@ def _css(c: dict) -> str:
         font-size: 0.86em;
         background: {c["code_bg"]};
         color: {c["ink"]};
+        border: 1px solid {c["line"]};
+        border-radius: var(--bp-radius-control);
         padding: 0.05rem 0.3rem;
     }}
     .bp-swatch {{
@@ -224,18 +245,17 @@ def _css(c: dict) -> str:
         height: 0.8rem;
         margin: 0 0.3rem 0 0.15rem;
         vertical-align: -0.1rem;
-        border: 1px solid {c["ink"]};
+        border: 1px solid {c["line"]};
+        border-radius: var(--bp-radius-control);
     }}
-    h2, h3 {{
-        font-family: Newsreader, Georgia, serif;
-        letter-spacing: -0.015em;
-        color: {c["ink"]};
-    }}
-    div[data-testid="stMetric"] {{
+    div[data-testid="stMetric"],
+    [data-testid="stVerticalBlockBorderWrapper"] {{
         background: {c["card"]};
         border: 1px solid {c["line"]};
-        border-top: 3px solid {c["closed"]};
-        padding: 0.7rem 0.85rem 0.5rem;
+        border-radius: var(--bp-radius-card);
+    }}
+    div[data-testid="stMetric"] {{
+        padding: 0.625rem 0.75rem 0.5rem;
     }}
     div[data-testid="stMetricLabel"] p {{
         color: {c["muted"]} !important;
@@ -250,56 +270,142 @@ def _css(c: dict) -> str:
     div[data-testid="stMetricValue"] {{
         font-family: "IBM Plex Mono", ui-monospace, monospace;
         color: {c["ink"]};
-        font-size: clamp(1.55rem, 2.6vw, 2.25rem);
+        font-size: clamp(1.45rem, 2.4vw, 2.1rem);
+        line-height: 1.1;
+    }}
+    [data-testid="stMetricValue"],
+    [data-testid="stMetricDelta"],
+    .bp-chip em,
+    [data-testid="stDataFrame"],
+    [data-testid="stDataEditor"],
+    [data-testid="stTable"],
+    [data-testid="stCodeBlock"],
+    .bp-mono,
+    code,
+    pre {{
+        font-variant-numeric: tabular-nums;
+    }}
+    .bp-mono,
+    [data-testid="stCodeBlock"],
+    [data-testid="stCodeBlock"] code,
+    pre {{
+        font-family: "IBM Plex Mono", ui-monospace, monospace;
     }}
     .bp-mono {{
-        font-family: "IBM Plex Mono", ui-monospace, monospace;
         font-size: 0.86rem;
         word-break: break-all;
     }}
+    [data-testid="stCodeBlock"], pre {{
+        background: {c["code_bg"]};
+        border: 1px solid {c["line"]};
+        border-radius: var(--bp-radius-control);
+    }}
     .bp-chip, .bp-banner {{
-        border-radius: 0;
-        color: #FFFFFF;
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        border-radius: var(--bp-radius-control);
+        color: #FFFFFF !important;
+    }}
+    .bp-chip[data-status="ok"], .bp-banner[data-status="ok"] {{
+        background-color: {c["chip_ok"]};
+    }}
+    .bp-chip[data-status="bad"], .bp-banner[data-status="bad"] {{
+        background-color: {c["chip_bad"]};
+    }}
+    .bp-chip[data-status="warn"], .bp-banner[data-status="warn"] {{
+        background-color: {c["chip_warn"]};
     }}
     .bp-chip {{
-        padding: 0.6rem 0.7rem 0.5rem;
-        min-height: 4.4rem;
-        margin: 0 0 0.35rem;
+        padding: 0.5rem 0.625rem;
+        min-height: 4rem;
+        margin: 0 0 0.25rem;
     }}
     .bp-chip span {{
         display: block;
-        font-size: 0.68rem;
+        font-size: 0.66rem;
         letter-spacing: 0.05em;
         text-transform: uppercase;
         color: #FFFFFF !important;
     }}
     .bp-chip strong {{
         display: block;
-        margin-top: 0.2rem;
-        font-size: 1.15rem;
+        margin-top: 0.15rem;
+        font-size: 1.08rem;
         line-height: 1.1;
         color: #FFFFFF !important;
     }}
     .bp-chip em {{
         display: block;
-        margin-top: 0.15rem;
+        margin-top: 0.125rem;
         font-style: normal;
         font-family: "IBM Plex Mono", ui-monospace, monospace;
-        font-size: 0.75rem;
+        font-size: 0.74rem;
         color: #FFFFFF !important;
     }}
     .bp-banner {{
-        padding: 0.65rem 0.8rem;
-        margin: 0.35rem 0 0.6rem;
+        padding: 0.5rem 0.75rem;
+        margin: 0.25rem 0 0.5rem;
         font-weight: 500;
-        color: #FFFFFF !important;
+        line-height: 1.4;
     }}
     .stTabs [data-baseweb="tab-list"] {{
-        gap: 0;
-        border-bottom: 1px solid {c["line"]};
+        gap: 4px;
+        padding: 4px;
+        margin-bottom: 8px;
+        background: {c["card"]};
+        border: 1px solid {c["line"]};
+        border-radius: var(--bp-radius-card);
+    }}
+    .stTabs [data-baseweb="tab"] {{
+        min-height: 40px;
+        padding: 8px 12px;
+        border-radius: var(--bp-radius-control);
     }}
     .stTabs [aria-selected="true"] {{
-        border-bottom: 2px solid {c["closed"]};
+        background: {c["code_bg"]};
+        color: {c["ink"]};
+    }}
+    .stTabs [data-baseweb="tab-highlight"],
+    .stTabs [data-baseweb="tab-border"] {{
+        display: none;
+    }}
+    .stButton > button,
+    .stDownloadButton > button,
+    .stFormSubmitButton > button {{
+        border: 1px solid {c["axis"]};
+        border-radius: var(--bp-radius-control);
+        transition: transform 140ms var(--ease-out), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    }}
+    .stButton > button:focus-visible,
+    .stDownloadButton > button:focus-visible,
+    .stFormSubmitButton > button:focus-visible {{
+        outline: 2px solid {c["closed"]};
+        outline-offset: 2px;
+    }}
+    .stButton > button:active,
+    .stDownloadButton > button:active,
+    .stFormSubmitButton > button:active {{
+        transform: scale(0.97);
+    }}
+    @media (hover: hover) and (pointer: fine) {{
+        .stButton > button:hover,
+        .stDownloadButton > button:hover,
+        .stFormSubmitButton > button:hover {{
+            background-color: {c["code_bg"]};
+            border-color: {c["closed"]};
+            color: {c["ink"]};
+        }}
+    }}
+    @media (prefers-reduced-motion: reduce) {{
+        .stButton > button,
+        .stDownloadButton > button,
+        .stFormSubmitButton > button {{
+            transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+        }}
+        .stButton > button:active,
+        .stDownloadButton > button:active,
+        .stFormSubmitButton > button:active {{
+            transform: none;
+        }}
     }}
     </style>
     """
@@ -314,21 +420,20 @@ def _leyenda(text: str) -> None:
 
 
 def _chip(col, label: str, good: bool, word: str, detail: str) -> None:
-    bg = P["chip_ok"] if good else P["chip_bad"]
+    status = "ok" if good else "bad"
     html = (
-        f'<div class="bp-chip" style="background:{bg};color:#FFFFFF">'
-        f'<span style="color:#FFFFFF">{label}</span>'
-        f'<strong style="color:#FFFFFF">{word}</strong>'
-        f'<em style="color:#FFFFFF">{detail}</em></div>'
+        f'<div class="bp-chip" data-status="{status}">'
+        f"<span>{label}</span>"
+        f"<strong>{word}</strong>"
+        f"<em>{detail}</em></div>"
     )
     with col:
         st.markdown(html, unsafe_allow_html=True)
 
 
 def _banner(kind: str, text: str) -> None:
-    bg = {"ok": P["chip_ok"], "bad": P["chip_bad"], "warn": P["chip_warn"]}[kind]
     st.markdown(
-        f'<div class="bp-banner" style="background:{bg};color:#FFFFFF">{text}</div>',
+        f'<div class="bp-banner" data-status="{kind}">{text}</div>',
         unsafe_allow_html=True,
     )
 
