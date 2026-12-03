@@ -57,7 +57,14 @@ OUTPUT_SERIES = tuple(SPECIES_SERIES.values()) + ("volume_L", "viability_pct", "
 
 @st.composite
 def process_parameters(draw):
-    """Valid ProcessDescription fields over the whole operating domain (slider bounds)."""
+    """Valid ProcessDescription fields over the operating domain of src/models.py.
+
+    Every field spans its schema bounds, including do_setpoint_pct up to 100 % and drawn
+    (non-default) ph_setpoint in [6, 8] and ph_deadband in (0, 1]; the cross-field rules hold
+    (glucose trigger < refill target, shift day <= duration). The one exception is
+    vessel_volume_L, drawn from the 0.25 L micro-scale basis (dashboard slider) upwards
+    instead of the schema's open lower bound (> 0 L).
+    """
     duration = draw(st.integers(min_value=5, max_value=21))
     g_target = draw(st.floats(min_value=2.0, max_value=15.0))
     g_min = draw(st.floats(min_value=0.5, max_value=min(10.0, g_target), exclude_max=g_target <= 10.0))
@@ -68,7 +75,9 @@ def process_parameters(draw):
         temp_initial_C=draw(st.floats(min_value=30.0, max_value=40.0)),
         temp_shift_C=draw(st.floats(min_value=30.0, max_value=40.0)),
         temp_shift_day=draw(st.floats(min_value=1.0, max_value=min(14.0, float(duration)))),
-        do_setpoint_pct=draw(st.floats(min_value=5.0, max_value=95.0)),
+        ph_setpoint=draw(st.floats(min_value=6.0, max_value=8.0)),
+        ph_deadband=draw(st.floats(min_value=0.0, max_value=1.0, exclude_min=True)),
+        do_setpoint_pct=draw(st.floats(min_value=5.0, max_value=100.0)),
         initial_fill_fraction=draw(st.floats(min_value=0.20, max_value=0.95)),
         mode=draw(st.sampled_from(("static", "closed_loop"))),
         o2_enrichment_enabled=draw(st.booleans()),
@@ -186,6 +195,14 @@ def _unrounded_otr(kla: float, do_pct: float, y_o2: float) -> float:
     return kla * (amab.C_STAR_O2_MMOL_L * max(0.0, y_o2 / amab.Y_O2_AIR - do_pct / 100.0))
 
 
+# c_star_gas_mmol_L is returned with round(..., 4): resolution 1e-4 mmol/L. When the unrounded
+# values satisfy c2 - c1 > 1e-4, round(c2) >= c2 - 5e-5 > c1 + 5e-5 >= round(c1), so the outputs
+# must differ. 1e-12 mmol/L covers the floating-point evaluation of Henry's law on both sides
+# (C*_gas <= 1.0024 mmol/L, a few ULP = 1e-15). Fixed a priori from the output rounding.
+C_STAR_RESOLUTION = 1e-4
+C_STAR_FP_MARGIN = 1e-12
+
+
 @settings(max_examples=60, deadline=None, derandomize=True)
 @given(
     vs=st.floats(min_value=0.001, max_value=0.1),
@@ -201,7 +218,9 @@ def test_pbt_03_oxygen_scaleup_monotonicity_and_enrichment(vs, pv, vcc, measured
     OTR >= 0; OTR(DO_2) <= OTR(DO_1) (a higher DO set-point lowers the driving force);
     OTR(y_2) >= OTR(y_1) (O2 enrichment never lowers OTR) and C*_gas grows with y_O2; OUR does
     not depend on DO or y_O2. Strictness: when the unrounded change is >= 0.01 mmol/L/h the
-    2-decimal outputs must move (an enrichment or DO term that is ignored fails).
+    2-decimal outputs must move (an enrichment or DO term that is ignored fails), and when
+    Henry's law C*_gas = C*_air * y_O2 / 0.2095 rises by more than the 1e-4 mmol/L output
+    resolution, the 4-decimal C*_gas must rise strictly (a constant C*_gas fails).
     oxygen_sufficient is compared with OTR >= OUR on unrounded values from the documented law.
     """
     do_1, do_2 = sorted(do_pair)
@@ -222,9 +241,13 @@ def test_pbt_03_oxygen_scaleup_monotonicity_and_enrichment(vs, pv, vcc, measured
         assert res[do_2, y]["otr_mmol_L_h"] <= res[do_1, y]["otr_mmol_L_h"], ("DO", y)
         if otr[do_1, y] - otr[do_2, y] >= 0.01:
             assert res[do_2, y]["otr_mmol_L_h"] < res[do_1, y]["otr_mmol_L_h"], ("DO strict", y)
+    c_star_rise = amab.C_STAR_O2_MMOL_L * y_2 / amab.Y_O2_AIR - amab.C_STAR_O2_MMOL_L * y_1 / amab.Y_O2_AIR
+    event(f"C*_gas rise above the output resolution: {c_star_rise > C_STAR_RESOLUTION + C_STAR_FP_MARGIN}")
     for do in (do_1, do_2):
         assert res[do, y_2]["otr_mmol_L_h"] >= res[do, y_1]["otr_mmol_L_h"], ("y_O2", do)
         assert res[do, y_2]["c_star_gas_mmol_L"] >= res[do, y_1]["c_star_gas_mmol_L"], ("C*", do)
+        if c_star_rise > C_STAR_RESOLUTION + C_STAR_FP_MARGIN:
+            assert res[do, y_2]["c_star_gas_mmol_L"] > res[do, y_1]["c_star_gas_mmol_L"], ("C* strict", do, y_1, y_2)
         if otr[do, y_2] - otr[do, y_1] >= 0.01:
             assert res[do, y_2]["otr_mmol_L_h"] > res[do, y_1]["otr_mmol_L_h"], ("y_O2 strict", do)
 
@@ -311,6 +334,47 @@ def _vtb_roundoff_bound(trace) -> float:
     return 4.0 * len(trace) * UNIT_ROUNDOFF * max(abs(t) for t in trace)
 
 
+def _documented_vtb_alpha(volume_key: str, sampling_interval_min) -> float:
+    """alpha as documented in apply_vtb_filter: the tabulated alpha when no sampling interval is
+    given, else 1 - exp(-dt / tau) with dt = 60 * sampling_interval_min s and tau = tau_s."""
+    entry = thermal.VTB_CALIBRATION_TABLE[thermal.VTB_VOLUME_KEY_ALIASES.get(volume_key, volume_key)]
+    if sampling_interval_min is None:
+        return entry["alpha"]
+    return 1.0 - math.exp(-(60.0 * sampling_interval_min) / entry["tau_s"])
+
+
+def _assert_vtb_recurrence(trace, vtb, alpha: float) -> None:
+    """vtb[0] = air[0] and, at every step k >= 1, the one-step residual of the documented
+    first-order filter vtb[k] = alpha * air[k] + (1 - alpha) * vtb[k-1], evaluated on the
+    function's own outputs, is within the a priori rounding bound of one step.
+
+    With M = max(|air[k]|, |vtb[k-1]|), u = 2**-53 and eta = 2**-1075 (underflow of a product),
+    one step evaluated as alpha*x + (1-alpha)*v errs by at most 3uM + 2eta, the equivalent form
+    v + alpha*(x - v) by at most 5uM + eta, and this check's own evaluation by 3uM + 2eta, so the
+    residual is below 8uM + 3eta; 9uM + 2 ulp(0) keeps a margin. Any correct evaluation of the
+    recurrence passes; an output that ignores later samples ([air[0]] * n) fails at the first
+    step where alpha * |air[k] - air[0]| exceeds the bound.
+    """
+    assert len(vtb) == len(trace) and vtb[0] == trace[0]
+    for k in range(1, len(trace)):
+        expected = alpha * trace[k] + (1 - alpha) * vtb[k - 1]
+        bound = 9.0 * UNIT_ROUNDOFF * max(abs(trace[k]), abs(vtb[k - 1])) + 2.0 * math.ulp(0.0)
+        assert abs(vtb[k] - expected) <= bound, ("VTB recurrence", k, trace[k], vtb[k - 1], vtb[k], expected)
+
+
+def _baseband_fold(frequency_cph: float, fs_cph: float) -> float:
+    """Distance from a frequency to the nearest integer multiple of fs (baseband fold), the
+    formula documented in analyze_fft_nyquist. It is 1-Lipschitz in the frequency."""
+    return abs(frequency_cph - fs_cph * round(frequency_cph / fs_cph))
+
+
+# folded_alias_freq_cph is the fold of the unrounded dominant frequency rounded to 2 decimals
+# (<= 0.005 cph), and the fold recomputed here starts from the 2-decimal dominant frequency
+# (<= 0.005 cph away; the fold is 1-Lipschitz), so they agree within 0.01 cph. 1e-9 cph covers
+# the binary representation of the 2-decimal outputs and the floating-point fold (< 1e-13 cph).
+FOLD_TOLERANCE_CPH = 0.01 + 1e-9
+
+
 @settings(max_examples=60, deadline=None, derandomize=True)
 @given(
     trace=nonconstant_traces(),
@@ -325,12 +389,17 @@ def test_pbt_05_mkt_arrhenius_jensen_and_vtb_contraction(trace, constant, volume
 
     MKT: exp(-dH/(R T)) is convex for T < dH/(2R) = 5000 K, so by Jensen's inequality
     min(T) <= mean(T) <= MKT <= max(T); tolerance 1e-3 C (the task specification; MKT is
-    rounded to 4 decimals, 5e-5 C). VTB: the first-order filter is a convex combination, so every
-    output lies in [min(air), max(air)], and a constant trace stays constant. Both hold up to the
-    a priori rounding bound of the recursion (_vtb_roundoff_bound): bit-exact preservation does
-    not hold in v1.4.0 (1-7 ULP drift, reported). NFR-03: the folded alias frequency lies in
+    rounded to 4 decimals, 5e-5 C). VTB: every step satisfies the documented recurrence
+    vtb[k] = alpha * air[k] + (1 - alpha) * vtb[k-1] (alpha from the table or from tau_s and the
+    sampling interval) within the one-step rounding bound (_assert_vtb_recurrence), so the filter
+    responds to every later sample. The filter is a convex combination, so every output lies in
+    [min(air), max(air)], and a constant trace stays constant; both hold up to the a priori
+    rounding bound of the recursion (_vtb_roundoff_bound): bit-exact preservation does not hold
+    in v1.4.0 (1-7 ULP drift, reported). NFR-03: the folded alias frequency lies in
     [0, f_Nyquist] of the target interval, is 0.0 without aliasing, and the aliasing flag agrees
-    with f_Nyquist <= f_dominant (2-decimal outputs, 0.01 cph tolerance).
+    with f_Nyquist <= f_dominant (2-decimal outputs, 0.01 cph tolerance). Under aliasing it equals
+    the baseband fold |f - fs * round(f / fs)| of the reported dominant frequency, with
+    fs = 60 / target interval (FOLD_TOLERANCE_CPH).
     """
     lo, hi = min(trace), max(trace)
     mean = sum(trace) / len(trace)
@@ -338,13 +407,16 @@ def test_pbt_05_mkt_arrhenius_jensen_and_vtb_contraction(trace, constant, volume
     assert lo - 1e-3 <= mean <= mkt + 1e-3, (lo, mean, mkt)
     assert mkt <= hi + 1e-3, (mkt, hi)
 
+    alpha = _documented_vtb_alpha(volume_key, sampling_interval_min)
     vtb = thermal.apply_vtb_filter(trace, volume_key=volume_key, sampling_interval_min=sampling_interval_min)
     tol = _vtb_roundoff_bound(trace)
     assert len(vtb) == len(trace) and vtb[0] == trace[0]
+    _assert_vtb_recurrence(trace, vtb, alpha)
     assert lo - tol <= min(vtb) and max(vtb) <= hi + tol, (lo, min(vtb), max(vtb), hi, tol)
     flat = [constant] * len(trace)
     flat_out = thermal.apply_vtb_filter(flat, volume_key=volume_key, sampling_interval_min=sampling_interval_min)
     flat_tol = _vtb_roundoff_bound(flat)
+    _assert_vtb_recurrence(flat, flat_out, alpha)
     assert all(abs(v - constant) <= flat_tol for v in flat_out), (constant, flat_out[:5])
 
     fft = thermal.analyze_fft_nyquist(trace, target_sampling_interval_min=target_interval_min)
@@ -354,6 +426,8 @@ def test_pbt_05_mkt_arrhenius_jensen_and_vtb_contraction(trace, constant, volume
     event(f"aliasing_risk: {fft['aliasing_risk']}")
     if fft["aliasing_risk"]:
         assert nyquist <= dominant + 0.01, (nyquist, dominant)
+        expected_fold = _baseband_fold(dominant, 60.0 / target_interval_min)
+        assert abs(folded - expected_fold) <= FOLD_TOLERANCE_CPH, (folded, expected_fold, dominant, target_interval_min)
     else:
         assert folded == 0.0 and nyquist >= dominant - 0.01, (folded, nyquist, dominant)
 

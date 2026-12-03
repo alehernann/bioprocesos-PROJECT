@@ -124,7 +124,7 @@ Correr la suite de propiedades (Hypothesis, 7 propiedades con 60 ejemplos determ
 python -m pytest -v tests_pbt/
 ```
 
-Correr las guardas estaticas GxP (menos de 2 s, solo biblioteca estandar, no escriben archivos) y la verificacion de mutantes de la suite de propiedades (11 fallas inyectadas en memoria, sin tocar `src/`):
+Correr las guardas estaticas GxP (menos de 2 s, solo biblioteca estandar, no escriben archivos) y la verificacion de mutantes de la suite de propiedades (14 fallas inyectadas en memoria; no escribe nada en el repositorio, ni `src/` ni `__pycache__/` ni `.hypothesis/`, y falla si algun archivo del arbol de trabajo se crea, modifica o borra; `--only` con un id desconocido sale con codigo 2):
 
 ```bash
 python scripts/verify_gxp_guards.py
@@ -162,17 +162,17 @@ Kiro (IDE, CLI V3 y Web) lee los archivos de `.kiro/` desde la raiz del reposito
 | `.kiro/hooks/gxp-guards-after-edit.json` | Despues de cada escritura de archivos del agente (PostToolUse) corre `python scripts/verify_gxp_guards.py --hook`, que solo verifica si la edicion cae en `src/`, `docs/`, `data/` o `.kiro/`. |
 | `.kiro/hooks/gxp-checklist-on-stop.json` | Al cerrar el turno del agente (Stop) pide el checklist GxP de cierre. |
 
-`scripts/verify_gxp_guards.py` verifica que `src/` compile y no tenga NaN/Inf en sus constantes, que `config.mode` y `glucose_feedback_in_static` no lleguen a `_build_rhs` ni a las funciones cineticas (AST con analisis de flujo de datos y de control), que los `.py`, `.md`, `.json` y `.yml` sean UTF-8 sin BOM, que los JSON de `.kiro/` y `data/` sean JSON estricto y que hooks, steering y agentes tengan un formato valido. Con `--frozen-base <ref>` compara ademas el AST (sin docstrings) de `evaluate_amab_design_space`, `AuditTrailLogger` y `src/thermal_vtb_mkt.py` con esa referencia.
+`scripts/verify_gxp_guards.py` verifica que `src/` compile (en memoria, tras `ast.parse`) y no tenga NaN/Inf en sus constantes (tambien en claves de diccionarios, constructores como `float`, `Decimal` o `np.float32`, clases anidadas y nombres importados de `math` o `numpy`), que `config.mode` y `glucose_feedback_in_static` (atributo o nombre suelto) no lleguen a `_build_rhs` ni a las funciones cineticas (AST con analisis de flujo de datos y de control, incluidos `match` y las llamadas que mutan contenedores como `.update()` o `.append()`), que los `.py`, `.md`, `.json` y `.yml` sean UTF-8 sin BOM, que los JSON de `.kiro/` y `data/` sean JSON estricto y que hooks, steering y agentes tengan un formato valido. Con `--frozen-base <ref>` compara ademas el AST (sin docstrings) de `evaluate_amab_design_space`, `AuditTrailLogger` y `src/thermal_vtb_mkt.py` con esa referencia.
 
 Propiedades de `tests_pbt/test_gxp_invariants_pbt.py` (cada una mata al menos un mutante de `scripts/mutation_check_pbt.py`):
 
 | Prueba | Requisitos | Invariante |
 | --- | --- | --- |
-| `test_pbt_01_fedbatch_positivity_capacity_and_mass_conservation` | URS-07, NFR-01, NFR-04, NFR-06 | Cualquier `ProcessDescription` valida: sin NaN/Inf, concentraciones >= 0, viabilidad en [0, 100] %, 0 < V(t) <= volumen del recipiente, resultados identicos al repetir, cambio termico posterior al fin rechazado y masa de las 6 especies conservada en cada bolo. |
+| `test_pbt_01_fedbatch_positivity_capacity_and_mass_conservation` | URS-07, NFR-01, NFR-04, NFR-06 | Cualquier `ProcessDescription` valida (DO hasta 100 %, set-point y banda muerta de pH sorteados): sin NaN/Inf, concentraciones >= 0, viabilidad en [0, 100] %, 0 < V(t) <= volumen del recipiente, resultados identicos al repetir, cambio termico posterior al fin rechazado y masa de las 6 especies conservada en cada bolo. |
 | `test_pbt_02_ph_split_range_universal_exclusivity_and_bounds` | URS-03, URS-04, URS-05 | Nunca ambos actuadores activos, salidas en [0, 100] %, reposo en la banda muerta, actuacion fuera de ella y monotonia en pH. |
-| `test_pbt_03_oxygen_scaleup_monotonicity_and_enrichment` | URS-06 | OTR >= 0, no crece con el DO, no baja con el enriquecimiento de O2, y `oxygen_sufficient` coincide con OTR >= OUR. |
+| `test_pbt_03_oxygen_scaleup_monotonicity_and_enrichment` | URS-06 | OTR >= 0, no crece con el DO, no baja con el enriquecimiento de O2, C*_gas sube estrictamente con y_O2 cuando la ley de Henry supera la resolucion de salida (1e-4 mmol/L), y `oxygen_sufficient` coincide con OTR >= OUR. |
 | `test_pbt_04_amab_design_space_bounds_gate` | URS-13 | `design_space_holds` exige `in_bounds` y z1..z4 >= 4.60 (con el redondeo de la funcion); fuera de la caja de A-Mab nunca es True. |
-| `test_pbt_05_mkt_arrhenius_jensen_and_vtb_contraction` | URS-14, NFR-03 | min(T) <= media <= MKT <= max(T) (Jensen), el VTB no sale del rango de la traza y conserva trazas constantes (hasta la cota de redondeo), y el alias plegado queda en [0, f_Nyquist]. |
+| `test_pbt_05_mkt_arrhenius_jensen_and_vtb_contraction` | URS-14, NFR-03 | min(T) <= media <= MKT <= max(T) (Jensen); cada paso del VTB cumple la recurrencia documentada (cota de redondeo de un paso), no sale del rango de la traza y conserva trazas constantes (hasta la cota de redondeo); el alias plegado queda en [0, f_Nyquist] y, con aliasing, coincide con el plegado en banda base de la frecuencia dominante (su distancia al multiplo entero de fs mas cercano, con 0.01 cph de tolerancia). |
 | `test_pbt_06_part11_audit_chain_any_field_tamper_detection` | URS-15 (Part 11, Annex 22) | La cadena SHA-256 verifica; alterar cualquiera de los 9 campos de cualquier registro la rompe; sin aprobacion humana no se registra nada. |
 | `test_pbt_07_spc_tost_symmetry_and_capability_ordering` | URS-15 (SPC) | Ppk <= Pp, Cpk <= Cp, TOST simetrico y, con grupos identicos, equivalencia exactamente cuando el margen supera t(0.95, 2(n-1)) por el error estandar. |
 
