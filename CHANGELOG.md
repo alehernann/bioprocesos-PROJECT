@@ -14,11 +14,16 @@ retoman los tags anotados. Entre 1.1.2 y 1.3.1 `__version__` no se actualizó y 
 
 ## [Unreleased]
 
-Infraestructura de aseguramiento y pruebas de propiedades sobre `v1.4.0`. Sin cambios en `src/`,
-`app/`, `data/`, `tests/` ni `docs/04_Automated_OQ_Execution_Log.md`: los resultados del modelo y
-de la OQ son los de 1.4.0, y `__version__` sigue en `1.4.0`.
+Infraestructura de aseguramiento, pruebas de propiedades y pulido visual sobre `v1.4.0`. Sin
+cambios en `src/`, `data/`, `tests/`, `tests_pbt/` ni `docs/04_Automated_OQ_Execution_Log.md`:
+la logica cientifica, los resultados del modelo y la OQ siguen siendo los de 1.4.0, y
+`__version__` permanece en `1.4.0`.
 
 ### Added
+- `.kiro/steering/ui-streamlit-craft.md`: reglas operativas para identidad editorial, contraste,
+  superficies, tipografia numerica, movimiento contenido y Plotly coherente en Streamlit.
+- `tests_app/`: dos contratos estaticos nuevos para contraste WCAG 2.1 de ambas paletas, ausencia
+  de claves muertas y seguridad del CSS; la suite pasa de 17 a 19 pruebas.
 - `.kiro/steering/`: `gxp-scientific-integrity.md` (siempre incluido), `bioprocess-numerics.md`
   (al trabajar en `src/` y `tests_pbt/`) y `gxp-docs-traceability.md` (en `docs/`, `tests/` y
   `CHANGELOG.md`).
@@ -46,6 +51,14 @@ de la OQ son los de 1.4.0, y `__version__` sigue en `1.4.0`.
 - `hypothesis>=6.100.0` en `requirements.txt` (verificado con 6.100.0 y 6.170.17, Python 3.11).
 
 ### Changed
+- `app/dashboard.py` y `.streamlit/config.toml`: jerarquia de tres superficies, hairlines RGBA,
+  radios y espaciado coherentes, cifras tabulares, estados semanticos con contraste AA y
+  microinteracciones de botones acotadas para puntero fino, tactil y movimiento reducido.
+- Plotly adopta la plantilla del tema activo, ejes y hover monoespaciado de alto contraste y
+  `x unified` en comparaciones, validacion Bionova y VTB; datos, anotaciones y leyendas ancladas al
+  contenedor no cambian. El mapa binario reutiliza los colores semanticos de la paleta.
+- README: nuevo steering en la tabla `.kiro/` y conteos reales de 19 pruebas de tablero, 43 con OQ
+  y 50 al incluir las 7 propiedades.
 - CI (`csa_validation.yml`): `python scripts/verify_gxp_guards.py` justo después de instalar las
   dependencias y `python -m pytest -v tests_pbt/` como último paso del job `oq-validation`.
 - README: sección del arnés `.kiro/`, tabla de las propiedades y comandos de las guardas, de

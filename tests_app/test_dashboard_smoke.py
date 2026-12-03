@@ -4,7 +4,7 @@ Kept OUTSIDE tests/ on purpose: tests/conftest.py writes the FDA CSA OQ log
 (docs/04) for the qualified OQ tests in tests/, and this UI smoke test must not
 change that record. The CI runs it as a separate step after tests/.
 
-17 tests here; together with the 24 OQ tests in tests/ the full run is 41 tests.
+19 tests here; together with the 24 OQ tests in tests/ the full run is 43 tests.
 Every interaction runs with DeprecationWarning promoted to an error.
 
 Run with:  python -m pytest tests_app -v
@@ -478,3 +478,93 @@ def test_tost_levene_section_and_stability_chips(at):
         word = "Equivalentes" if tost["statistically_equivalent"] else "No equivalentes"
         chips = [m.value for m in at.markdown if "statistically_equivalent" in m.value and "bp-chip" in m.value]
         assert len(chips) == 1 and f">{word}<" in chips[0]
+
+
+def _visual_contract_functions():
+    source = Path(APP).read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=APP)
+    functions = [
+        node for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name in {"_palette", "_css"}
+    ]
+    assert {node.name for node in functions} == {"_palette", "_css"}
+    namespace = {}
+    exec(compile(ast.Module(body=functions, type_ignores=[]), APP, "exec"), namespace)
+    return tree, namespace["_palette"], namespace["_css"]
+
+
+def _relative_luminance(hex_color):
+    value = hex_color.removeprefix("#")
+    assert len(value) == 6
+    channels = [int(value[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]
+    linear = [
+        channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+        for channel in channels
+    ]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _contrast_ratio(foreground, background):
+    lighter, darker = sorted(
+        (_relative_luminance(foreground), _relative_luminance(background)), reverse=True
+    )
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+def test_visual_palette_wcag_and_has_no_dead_keys():
+    tree, palette, _ = _visual_contract_functions()
+    light, dark = palette(False), palette(True)
+    assert set(light) == set(dark)
+
+    referenced = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Subscript) or not isinstance(node.value, ast.Name):
+            continue
+        if node.value.id in {"P", "c"} and isinstance(node.slice, ast.Constant):
+            if isinstance(node.slice.value, str):
+                referenced.add(node.slice.value)
+    assert set(light) == referenced
+
+    for theme in (light, dark):
+        pairs = {
+            "ink/bg": (theme["ink"], theme["bg"]),
+            "ink/card": (theme["ink"], theme["card"]),
+            "ink/code_bg": (theme["ink"], theme["code_bg"]),
+            "tip_fg/tip_bg": (theme["tip_fg"], theme["tip_bg"]),
+            "white/chip_ok": ("#FFFFFF", theme["chip_ok"]),
+            "white/chip_bad": ("#FFFFFF", theme["chip_bad"]),
+            "white/chip_warn": ("#FFFFFF", theme["chip_warn"]),
+        }
+        for label, (foreground, background) in pairs.items():
+            assert _contrast_ratio(foreground, background) >= 4.5, label
+
+
+def test_craft_css_contract_and_safe_motion():
+    import re
+
+    _, palette, css_for = _visual_contract_functions()
+    required_transition = (
+        "transition: transform 140ms var(--ease-out), background-color 140ms ease, "
+        "border-color 140ms ease, color 140ms ease;"
+    )
+    prohibited_ease = re.compile(r"(?<![-\w])ease-in(?![-\w])")
+    for night in (False, True):
+        css = css_for(palette(night))
+        assert "--ease-out: cubic-bezier(0.23, 1, 0.32, 1);" in css
+        assert "--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);" in css
+        assert required_transition in css
+        assert "font-variant-numeric: tabular-nums;" in css
+        assert "@media (prefers-reduced-motion: reduce)" in css
+        hover_media = css.index("@media (hover: hover) and (pointer: fine)")
+        reduced_media = css.index("@media (prefers-reduced-motion: reduce)")
+        hover_positions = [match.start() for match in re.finditer(r":hover", css)]
+        assert hover_positions and all(hover_media < pos < reduced_media for pos in hover_positions)
+        assert "transform: scale(0.97);" in css
+        assert css.count("{") == css.count("}")
+        assert css.count("max-width: 65ch;") == 1
+        assert re.search(r"\.bp-lead,\s*\.bp-note\s*\{[^}]*max-width:\s*65ch;", css)
+        assert "transition: all" not in css
+        assert not prohibited_ease.search(css)
+        assert "scale(0)" not in css
+        assert "will-change" not in css
+        assert ".st-emotion-cache-" not in css

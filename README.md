@@ -112,13 +112,13 @@ Correr la suite de calificacion operacional (OQ) desde la raiz del repositorio (
 python -m pytest -v
 ```
 
-Correr la prueba de humo del tablero (Streamlit AppTest, 17 pruebas, con `DeprecationWarning` tratado como error; no modifica el log OQ). Con las 24 pruebas OQ de `tests/`, `python -m pytest tests/ tests_app/ -v` corre 41 pruebas:
+Correr la prueba de humo del tablero (Streamlit AppTest, 19 pruebas, con `DeprecationWarning` tratado como error; no modifica el log OQ). Con las 24 pruebas OQ de `tests/`, `python -m pytest tests/ tests_app/ -v` corre 43 pruebas:
 
 ```bash
 python -m pytest -v tests_app
 ```
 
-Correr la suite de propiedades (Hypothesis, 7 propiedades con 60 ejemplos deterministas cada una, unos 3 s, con `DeprecationWarning` tratado como error). Vive en `tests_pbt/`, fuera de `tests/`, igual que `tests_app/`: asi no reescribe `docs/04_Automated_OQ_Execution_Log.md`, que queda como el registro determinista de la OQ. Con `tests/` y `tests_app/` son 48 pruebas:
+Correr la suite de propiedades (Hypothesis, 7 propiedades con 60 ejemplos deterministas cada una, unos 3 s, con `DeprecationWarning` tratado como error). Vive en `tests_pbt/`, fuera de `tests/`, igual que `tests_app/`: asi no reescribe `docs/04_Automated_OQ_Execution_Log.md`, que queda como el registro determinista de la OQ. Junto con `tests/` y `tests_app/`, las tres suites suman 50 pruebas:
 
 ```bash
 python -m pytest -v tests_pbt/
@@ -158,6 +158,7 @@ Kiro (IDE, CLI V3 y Web) lee los archivos de `.kiro/` desde la raiz del reposito
 | `.kiro/steering/gxp-scientific-integrity.md` | Siempre incluido. Honestidad cientifica (KPI medidos, `config.mode` fuera de la cinetica, criterios pre-registrados), tipos de dato (`printed_exact`, `digitized_figure_approx`, supuestos de modelado), modulos congelados, politica de Git y E/S UTF-8 con `pathlib`. |
 | `.kiro/steering/bioprocess-numerics.md` | Incluido al trabajar en `src/` y `tests_pbt/`. Integracion por tramos RK45/Radau, RHS continuo y positivo, balance de masa exacto por bolo, evidencia minima de una recalibracion y presupuesto de latencia. |
 | `.kiro/steering/gxp-docs-traceability.md` | Incluido al trabajar en `docs/`, `tests/` y `CHANGELOG.md`. EARS, marco regulatorio, RTM bidireccional y docs/04 generado. |
+| `.kiro/steering/ui-streamlit-craft.md` | Incluido al trabajar en `app/` y `.streamlit/`. Identidad editorial, contraste claro/oscuro, superficies, movimiento contenido y convenciones de Streamlit + Plotly. |
 | `.kiro/agents/gxp-auditor.md` | Agente auditor de solo lectura (sin escritura de archivos). Audita un cambio con un checklist de 10 puntos y emite PASS, PASS WITH OBSERVATIONS o BLOCK con archivo y linea. En Kiro Web se usa como sub-agente. |
 | `.kiro/hooks/gxp-guards-after-edit.json` | Despues de cada escritura de archivos del agente (PostToolUse) corre `python scripts/verify_gxp_guards.py --hook`, que solo verifica si la edicion cae en `src/`, `docs/`, `data/` o `.kiro/`. |
 | `.kiro/hooks/gxp-checklist-on-stop.json` | Al cerrar el turno del agente (Stop) pide el checklist GxP de cierre. |
@@ -291,7 +292,7 @@ Trabajo futuro (v1.5.0, decision de la auditoria): un retardo tau_T de la respue
 
 **Six Sigma** (Gorsky Tabla 6.2, n=30, lb/in; unidad impresa asi en Gorsky, Tabla 6-2; dimensionalmente un torque se expresaria en lbf·in, observacion del repo, no de la fuente): **Ppk 0.51**, **Cpk(within) 0.43**, **Shapiro-Wilk p = 0.243**, **0 puntos fuera de control** (regla 1 I-MR, supuestos de capacidad cumplidos); intervalo de tolerancia ISO 16269-6 (Tabla 6.1, n=10, kp) con **k_factor 3.394**. La pestana 4 incluye TOST + Levene editable.
 
-**Calificacion operacional:** **24/24 pruebas OQ** y 17/17 pruebas de humo del tablero. Fuera de la OQ, 7/7 propiedades de Hypothesis (`tests_pbt/`).
+**Calificacion operacional:** **24/24 pruebas OQ** y 19/19 pruebas de humo del tablero. Fuera de la OQ, 7/7 propiedades de Hypothesis (`tests_pbt/`).
 
 Las paginas de A-Mab v2.1 que cita el repo para el espacio de diseno (pp. 90-92 y 100-106) respaldan las ecuaciones de N-glicanos (`evaluate_amab_design_space`), no la cinetica del gemelo. Para transferencia de oxigeno el repo cita A-Mab Ec. 4 (p.101), Fig. 3.11 (p.102), Fig. 3.12 (enriquecimiento con O2) y Tabla 3.22.
 

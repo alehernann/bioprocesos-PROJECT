@@ -3,13 +3,13 @@ base = "light"
 font = "sans serif"
 primaryColor = "#1D4E89"
 backgroundColor = "#F3EFE7"
-secondaryBackgroundColor = "#E6DFD2"
+secondaryBackgroundColor = "#FBF9F4"
 textColor = "#1A2421"
 
 [theme.light]
 primaryColor = "#1D4E89"
 backgroundColor = "#F3EFE7"
-secondaryBackgroundColor = "#E6DFD2"
+secondaryBackgroundColor = "#FBF9F4"
 textColor = "#1A2421"
 
 [theme.dark]
