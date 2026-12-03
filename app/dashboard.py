@@ -174,7 +174,10 @@ def _css(c: dict) -> str:
         color: {c["ink"]};
     }}
     .block-container {{
-        padding-top: 0.75rem;
+        /* El header nativo (stHeader) ocupa 0-3.75rem y es opaco cuando muestra la barra de
+           herramientas. El masthead arranca en padding-top + 1rem de gap tras este <style> = 4.5rem,
+           fuera de esa franja. */
+        padding-top: 3.5rem;
         padding-bottom: 2.5rem;
         max-width: 1180px;
     }}
