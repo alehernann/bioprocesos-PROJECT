@@ -174,7 +174,10 @@ def _css(c: dict) -> str:
         color: {c["ink"]};
     }}
     .block-container {{
-        padding-top: 0.75rem;
+        /* El header nativo (stHeader) ocupa 0-3.75rem y es opaco cuando muestra la barra de
+           herramientas. El masthead arranca en padding-top + 1rem de gap tras este <style> = 4.5rem,
+           fuera de esa franja. */
+        padding-top: 3.5rem;
         padding-bottom: 2.5rem;
         max-width: 1180px;
     }}
@@ -1892,7 +1895,10 @@ with tab4:
         )
         if len(group_a) >= 2 and len(group_b) >= 2:
             tost = compare_bioreactor_equivalence_tost(group_a, group_b, equiv_margin=float(equiv_margin), alpha=0.05)
-            tq = st.columns(4)
+            # Pesos segun el largo de cada valor (IBM Plex Mono, 0.6 em por caracter): con columnas
+            # iguales el IC "[-0.988, -0.545]" (16 caracteres) se cortaba con "...". La diferencia
+            # de medias tiene 7 caracteres; p TOST y p Levene, 6.
+            tq = st.columns([0.85, 1.65, 0.75, 0.75])
             tq[0].metric("Diferencia de medias (A - B)", f"{tost['mean_diff']:+.4f}")
             tq[1].metric("IC 90 % de la diferencia", f"[{tost['ci_90_low']:+.3f}, {tost['ci_90_high']:+.3f}]")
             tq[2].metric("p TOST", f"{tost['p_tost']:.4f}")
