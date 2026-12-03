@@ -112,13 +112,13 @@ Correr la suite de calificacion operacional (OQ) desde la raiz del repositorio (
 python -m pytest -v
 ```
 
-Correr la prueba de humo del tablero (Streamlit AppTest, 19 pruebas, con `DeprecationWarning` tratado como error; no modifica el log OQ). Con las 24 pruebas OQ de `tests/`, `python -m pytest tests/ tests_app/ -v` corre 43 pruebas:
+Correr la prueba de humo del tablero (Streamlit AppTest, 20 pruebas, con `DeprecationWarning` tratado como error; no modifica el log OQ). Con las 24 pruebas OQ de `tests/`, `python -m pytest tests/ tests_app/ -v` corre 44 pruebas:
 
 ```bash
 python -m pytest -v tests_app
 ```
 
-Correr la suite de propiedades (Hypothesis, 7 propiedades con 60 ejemplos deterministas cada una, unos 3 s, con `DeprecationWarning` tratado como error). Vive en `tests_pbt/`, fuera de `tests/`, igual que `tests_app/`: asi no reescribe `docs/04_Automated_OQ_Execution_Log.md`, que queda como el registro determinista de la OQ. Junto con `tests/` y `tests_app/`, las tres suites suman 50 pruebas:
+Correr la suite de propiedades (Hypothesis, 7 propiedades con 60 ejemplos deterministas cada una, unos 3 s, con `DeprecationWarning` tratado como error). Vive en `tests_pbt/`, fuera de `tests/`, igual que `tests_app/`: asi no reescribe `docs/04_Automated_OQ_Execution_Log.md`, que queda como el registro determinista de la OQ. Junto con `tests/` y `tests_app/`, las tres suites suman 51 pruebas:
 
 ```bash
 python -m pytest -v tests_pbt/
@@ -292,7 +292,7 @@ Trabajo futuro (v1.5.0, decision de la auditoria): un retardo tau_T de la respue
 
 **Six Sigma** (Gorsky Tabla 6.2, n=30, lb/in; unidad impresa asi en Gorsky, Tabla 6-2; dimensionalmente un torque se expresaria en lbf·in, observacion del repo, no de la fuente): **Ppk 0.51**, **Cpk(within) 0.43**, **Shapiro-Wilk p = 0.243**, **0 puntos fuera de control** (regla 1 I-MR, supuestos de capacidad cumplidos); intervalo de tolerancia ISO 16269-6 (Tabla 6.1, n=10, kp) con **k_factor 3.394**. La pestana 4 incluye TOST + Levene editable.
 
-**Calificacion operacional:** **24/24 pruebas OQ** y 19/19 pruebas de humo del tablero. Fuera de la OQ, 7/7 propiedades de Hypothesis (`tests_pbt/`).
+**Calificacion operacional:** **24/24 pruebas OQ** y 20/20 pruebas de humo del tablero. Fuera de la OQ, 7/7 propiedades de Hypothesis (`tests_pbt/`).
 
 Las paginas de A-Mab v2.1 que cita el repo para el espacio de diseno (pp. 90-92 y 100-106) respaldan las ecuaciones de N-glicanos (`evaluate_amab_design_space`), no la cinetica del gemelo. Para transferencia de oxigeno el repo cita A-Mab Ec. 4 (p.101), Fig. 3.11 (p.102), Fig. 3.12 (enriquecimiento con O2) y Tabla 3.22.
 

@@ -108,6 +108,17 @@ se relajó, y las tolerancias nuevas se derivaron del redondeo de las salidas an
   y bash) y se documenta que `mutation_check_pbt.py` es la corrida sin escrituras de
   `tests_pbt/`, mientras que pytest directo sobre `tests_pbt/` crea `.hypothesis/`.
 
+Inspección visual de producción (`streamlit.app`), rama `fix/dashboard-tost-ci-and-masthead`. No
+cambian etiquetas `st.metric`, textos regulatorios ni cálculos:
+- Pestaña 4: la fila TOST + Levene usa `st.columns([0.85, 1.65, 0.75, 0.75])` en lugar de cuatro
+  columnas iguales; `IC 90 % de la diferencia` muestra `[-0.988, -0.545]` completo, sin `...`,
+  de 1024 a 1920 px.
+- `.block-container`: `padding-top` sube de 0.75rem a 3.5rem para que el header nativo de
+  Streamlit (`stHeader`, 3.75rem) no tape el masthead `.bp-mast` al abrir la app.
+- `tests_app/`: `test_masthead_renders_clear_of_the_native_header` verifica el masthead en el flujo
+  principal y `padding-top` ≥ 3rem; la suite pasa de 19 a 20 pruebas y README actualiza los
+  conteos (44 con la OQ y 51 con las propiedades).
+
 ### Hallazgos de v1.4.0 encontrados al preparar las propiedades (se reportan; `src/` no cambia)
 - `apply_vtb_filter`: una traza constante no se conserva bit a bit. La actualización convexa
   deriva entre 1 y 7 ULP (en 20 000 trazas al azar; por ejemplo 59.9 °C → 59.900000000000006 con
