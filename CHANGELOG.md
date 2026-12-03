@@ -88,10 +88,12 @@ se relajó, y las tolerancias nuevas se derivaron del redondeo de las salidas an
   NaN/Inf importados de `math`, `cmath` o `numpy` (`from math import inf`,
   `from math import nan as N`). Comprobado con 12 árboles sintéticos rotos fuera del
   repositorio: la guarda de `main` los aprueba y la nueva falla en cada uno.
-- `.kiro/agents/gxp-auditor.md`: la regla de shell permite `python -B *`; los comandos de
-  verificación pasan a `python -B -m pytest -p no:cacheprovider ...` y `python -B scripts/...`
-  (válidos en PowerShell y bash) y se documenta que `mutation_check_pbt.py` es la corrida sin
-  escrituras de `tests_pbt/`, mientras que pytest directo sobre `tests_pbt/` crea `.hypothesis/`.
+- `.kiro/agents/gxp-auditor.md`: la regla de shell admite además
+  `python -B scripts/verify_gxp_guards.py*`, `python -B scripts/mutation_check_pbt.py*` y
+  `python -B -m pytest*`; los comandos de verificación pasan a
+  `python -B -m pytest -p no:cacheprovider ...` y `python -B scripts/...` (válidos en PowerShell
+  y bash) y se documenta que `mutation_check_pbt.py` es la corrida sin escrituras de
+  `tests_pbt/`, mientras que pytest directo sobre `tests_pbt/` crea `.hypothesis/`.
 
 ### Hallazgos de v1.4.0 encontrados al preparar las propiedades (se reportan; `src/` no cambia)
 - `apply_vtb_filter`: una traza constante no se conserva bit a bit. La actualización convexa

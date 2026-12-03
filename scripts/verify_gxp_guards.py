@@ -10,7 +10,9 @@ Default checks (run by the Kiro hooks in .kiro/hooks/ and by the CI):
    (attribute or bare name) never reach the kinetic law of ``bioreactor_twin.py`` (forbidden
    names in ``_build_rhs`` and the kinetic helpers, plus a data- and control-flow taint check
    on every argument of every ``_build_rhs(...)`` call that follows assignments, ``if``,
-   ``while``, ``for``, ``match`` cases and in-place mutating calls such as ``.update()``).
+   ``while``, ``for``, the subject and case guards of ``match`` (capture names inherit the
+   subject; values and attributes matched inside case patterns are not followed) and
+   in-place mutating calls such as ``.update()``).
 2. Every ``.py``, ``.md``, ``.json``, ``.yml`` and ``.yaml`` file of the repository is valid
    UTF-8 without BOM (files from ``git ls-files``; filesystem walk when git is unavailable).
 3. Every JSON file under ``.kiro/`` and ``data/`` is strict JSON (no NaN/Infinity, no
